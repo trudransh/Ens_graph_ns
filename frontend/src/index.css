@@ -3,7 +3,7 @@
 @theme {
   --color-primary: #5b5bd6;
   --color-primary-hover: #4747c2;
-  --color-surface: #111113;
+  --color-surface: #09090b;
   --color-surface-raised: #19191b;
   --color-surface-overlay: #222225;
   --color-border: #2e2e32;
@@ -15,6 +15,9 @@
   --color-success: #30a46c;
   --color-error: #e5484d;
   --color-warning: #f5a623;
+  --color-glass: rgba(255, 255, 255, 0.04);
+  --color-glass-border: rgba(255, 255, 255, 0.08);
+  --color-glass-hover: rgba(255, 255, 255, 0.07);
 }
 
 body {
@@ -26,4 +29,16 @@ body {
   * {
     @apply border-border;
   }
+}
+
+.glass {
+  background: var(--color-glass);
+  border: 1px solid var(--color-glass-border);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.glass-hover:hover {
+  background: var(--color-glass-hover);
+  border-color: rgba(255, 255, 255, 0.14);
 }

@@ -130,24 +130,21 @@ async function getText(
   }
 }
 
+const IPFS_GATEWAY = "https://cloudflare-ipfs.com/ipfs/";
+
 export function resolveIpfsUrl(url: string): string {
-  if (url.startsWith("ipfs://")) {
-    return `https://ipfs.io/ipfs/${url.slice(7)}`;
-  }
+  if (url.startsWith("ipfs://")) return `${IPFS_GATEWAY}${url.slice(7)}`;
+  if (url.startsWith("Qm")) return `${IPFS_GATEWAY}${url}`;
   return url;
 }
 
 function resolveAvatarUrl(raw: string): string | null {
   if (!raw) return null;
   if (raw.startsWith("http://") || raw.startsWith("https://")) return raw;
-  if (raw.startsWith("ipfs://")) {
-    return `https://ipfs.io/ipfs/${raw.slice(7)}`;
-  }
+  if (raw.startsWith("ipfs://")) return `${IPFS_GATEWAY}${raw.slice(7)}`;
+  if (raw.startsWith("Qm")) return `${IPFS_GATEWAY}${raw}`;
   if (raw.startsWith("data:")) return raw;
-  // EIP-155 NFT avatar (eip155:1/erc721:...) - use ENS metadata service
-  if (raw.startsWith("eip155:")) {
-    return null; // Skip NFT avatars without an indexer
-  }
+  if (raw.startsWith("eip155:")) return null;
   return null;
 }
 

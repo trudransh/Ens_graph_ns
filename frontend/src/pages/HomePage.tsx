@@ -43,9 +43,9 @@ export function HomePage() {
                 setError("");
               }}
               placeholder="Enter an ENS name (e.g. vitalik.eth)"
-              className="w-full h-14 px-5 pr-28 rounded-xl bg-surface-raised border border-border
+              className="w-full h-14 px-5 pr-28 rounded-xl glass
                          text-text-primary placeholder-text-muted text-lg
-                         focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary
+                         focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary/40
                          transition-all"
               autoFocus
             />
@@ -67,9 +67,8 @@ export function HomePage() {
             <button
               key={name}
               onClick={() => navigate(`/profile/${name}`)}
-              className="px-3 py-1 rounded-full bg-surface-overlay text-text-secondary
-                         hover:text-accent hover:bg-surface-overlay/80 border border-border
-                         transition-colors cursor-pointer"
+              className="px-3 py-1 rounded-full glass glass-hover text-text-secondary
+                         hover:text-accent transition-colors cursor-pointer"
             >
               {name}
             </button>

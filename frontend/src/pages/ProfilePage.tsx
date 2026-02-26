@@ -113,7 +113,7 @@ export function ProfilePage() {
       )}
 
       <div className={`flex flex-col items-center ${profile.records.header ? "relative z-10" : ""}`}>
-        <div className="w-28 h-28 rounded-full overflow-hidden border-4 border-surface bg-surface-overlay">
+        <div className="w-28 h-28 rounded-full overflow-hidden border-4 border-glass-border bg-surface-overlay shadow-xl shadow-black/20">
           {profile.avatar ? (
             <img
               src={profile.avatar}
@@ -144,9 +144,9 @@ export function ProfilePage() {
         {profile.address && (
           <button
             onClick={copyAddress}
-            className="mt-4 flex items-center gap-2 px-4 py-2 rounded-lg bg-surface-overlay
-                       border border-border hover:border-border-hover text-sm font-mono
-                       text-text-secondary hover:text-text-primary transition-all cursor-pointer"
+            className="mt-4 flex items-center gap-2 px-4 py-2 rounded-lg glass glass-hover
+                       text-sm font-mono text-text-secondary hover:text-text-primary
+                       transition-all cursor-pointer"
           >
             <span className="w-2 h-2 rounded-full bg-success" />
             {truncateAddress(profile.address)}
@@ -167,9 +167,8 @@ export function ProfilePage() {
                 href={href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center gap-2 px-4 py-2 rounded-lg bg-surface-overlay
-                           border border-border hover:border-border-hover text-sm
-                           text-text-secondary hover:text-accent transition-all"
+                className="flex items-center gap-2 px-4 py-2 rounded-lg glass glass-hover
+                           text-sm text-text-secondary hover:text-accent transition-all"
               >
                 <SocialIcon platform={label} />
                 <span>{value.replace("@", "")}</span>
@@ -235,7 +234,7 @@ export function ProfilePage() {
 
 function InfoRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-start gap-4 p-4 rounded-xl bg-surface-raised border border-border">
+    <div className="flex items-start gap-4 p-4 rounded-xl glass">
       <span className="text-sm font-medium text-text-muted w-28 shrink-0">
         {label}
       </span>

@@ -278,7 +278,7 @@ export function GraphPage() {
 
   return (
     <div className="flex flex-col h-[calc(100vh-3.5rem)]">
-      <div className="border-b border-border bg-surface-raised px-4 py-4">
+      <div className="border-b border-glass-border bg-white/[0.03] backdrop-blur-xl px-4 py-4">
         <form onSubmit={handleVisualize} className="max-w-4xl mx-auto flex gap-4 items-start">
           <div className="flex-1">
             <textarea
@@ -286,9 +286,9 @@ export function GraphPage() {
               onChange={(e) => setInput(e.target.value)}
               placeholder={"Enter ENS name pairs (one per line, comma-separated)\ne.g. vitalik.eth, balajis.eth"}
               rows={3}
-              className="w-full px-4 py-3 rounded-xl bg-surface border border-border
+              className="w-full px-4 py-3 rounded-xl glass
                          text-text-primary placeholder-text-muted text-sm font-mono
-                         focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary
+                         focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary/40
                          resize-none transition-all"
             />
           </div>
@@ -307,7 +307,7 @@ export function GraphPage() {
                 className={`px-4 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer border ${
                   addEdgeMode
                     ? "bg-success/20 border-success text-success"
-                    : "bg-surface-overlay border-border text-text-secondary hover:text-text-primary"
+                    : "glass glass-hover text-text-secondary hover:text-text-primary"
                 }`}
               >
                 {addEdgeMode ? "Adding Edge..." : "+ Add Edge"}
@@ -341,7 +341,7 @@ export function GraphPage() {
       </div>
 
       {toast && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 px-6 py-3 rounded-xl bg-surface-overlay border border-border text-text-primary text-sm shadow-xl z-50">
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 px-6 py-3 rounded-xl glass text-text-primary text-sm shadow-xl shadow-black/30 z-50">
           {toast}
         </div>
       )}

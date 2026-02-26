@@ -3,7 +3,7 @@ import { Link, Outlet } from "react-router-dom";
 export function Layout() {
   return (
     <div className="min-h-screen flex flex-col">
-      <header className="border-b border-border bg-surface-raised/80 backdrop-blur-sm sticky top-0 z-50">
+      <header className="border-b border-glass-border bg-white/[0.03] backdrop-blur-xl sticky top-0 z-50">
         <nav className="max-w-6xl mx-auto px-4 h-14 flex items-center justify-between">
           <Link
             to="/"
