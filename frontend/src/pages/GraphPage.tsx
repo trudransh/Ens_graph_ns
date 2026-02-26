@@ -5,6 +5,9 @@ import {
   type FormEvent,
 } from "react";
 import { useNavigate } from "react-router-dom";
+import { motion, AnimatePresence } from "framer-motion";
+import { toast } from "sonner";
+import { ChevronDown, ChevronUp, Plus, Trash2, Zap } from "lucide-react";
 import ForceGraph from "force-graph";
 import { resolveENSProfile, isValidENSName, type ENSProfile } from "../lib/ens";
 import { fetchEdges, createEdge, deleteEdge, type Edge } from "../lib/api";
@@ -29,24 +32,23 @@ vitalik.eth, nick.eth
 balajis.eth, nick.eth`;
 
 const PALETTE = [
-  "#5b5bd6", "#70b8ff", "#e5484d", "#30a46c",
-  "#f5a623", "#8b5cf6", "#ec4899", "#14b8a6",
+  "#3b82f6", "#a855f7", "#ec4899", "#30a46c",
+  "#f5a623", "#70b8ff", "#e5484d", "#14b8a6",
 ];
 
-const NODE_R = 18;
+const NODE_R = 20;
 
 export function GraphPage() {
   const [input, setInput] = useState(DEFAULT_PAIRS);
   const [hasGraph, setHasGraph] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(true);
   const [addEdgeMode, setAddEdgeMode] = useState(false);
   const [selectedNodeForEdge, setSelectedNodeForEdge] = useState<string | null>(null);
   const [dbEdges, setDbEdges] = useState<Edge[]>([]);
-  const [toast, setToast] = useState<string | null>(null);
   const graphContainerRef = useRef<HTMLDivElement>(null);
   const graphInstanceRef = useRef<unknown>(null);
   const navigate = useNavigate();
 
-  // Refs for add-edge state accessible in callbacks
   const addEdgeModeRef = useRef(addEdgeMode);
   const selectedNodeRef = useRef(selectedNodeForEdge);
   addEdgeModeRef.current = addEdgeMode;
@@ -55,11 +57,6 @@ export function GraphPage() {
   useEffect(() => {
     fetchEdges().then(setDbEdges);
   }, []);
-
-  function showToast(msg: string) {
-    setToast(msg);
-    setTimeout(() => setToast(null), 3000);
-  }
 
   function parsePairs(text: string): Array<[string, string]> {
     const pairs: Array<[string, string]> = [];
@@ -80,17 +77,15 @@ export function GraphPage() {
     e.preventDefault();
     const pairs = parsePairs(input);
     if (pairs.length === 0) {
-      showToast("No valid ENS pairs found. Use format: name1.eth, name2.eth");
+      toast.error("No valid ENS pairs found. Use format: name1.eth, name2.eth");
       return;
     }
 
     const nodeIds = new Set<string>();
     const links: GLink[] = [];
     const seen = new Set<string>();
-
     const pairKey = (a: string, b: string) => a < b ? `${a}\0${b}` : `${b}\0${a}`;
 
-    // DB edges take priority (they carry metadata for deletion)
     for (const edge of dbEdges) {
       nodeIds.add(edge.ens_name_1);
       nodeIds.add(edge.ens_name_2);
@@ -116,13 +111,13 @@ export function GraphPage() {
 
     renderGraph(nodes, links);
     setHasGraph(true);
+    toast.success(`Graph loaded with ${nodes.length} nodes`);
   }
 
   function renderGraph(nodes: GNode[], links: GLink[]) {
     const el = graphContainerRef.current;
     if (!el) return;
 
-    // Destroy previous
     const prev = graphInstanceRef.current as { _destructor?: () => void } | null;
     if (prev?._destructor) prev._destructor();
     el.innerHTML = "";
@@ -131,12 +126,22 @@ export function GraphPage() {
     graphInstanceRef.current = fg;
 
     fg
-      .backgroundColor("#111113")
+      .backgroundColor("transparent")
       .width(el.clientWidth)
       .height(el.clientHeight)
       .nodeCanvasObject((node: GNode, ctx: CanvasRenderingContext2D, globalScale: number) => {
         const x = node.x ?? 0;
         const y = node.y ?? 0;
+
+        // Outer glow
+        ctx.save();
+        ctx.shadowBlur = 16;
+        ctx.shadowColor = node._color + "60";
+        ctx.beginPath();
+        ctx.arc(x, y, NODE_R + 2, 0, 2 * Math.PI);
+        ctx.fillStyle = node._color + "15";
+        ctx.fill();
+        ctx.restore();
 
         if (node.avatarImg?.complete && node.avatarImg.naturalWidth > 0) {
           ctx.save();
@@ -148,18 +153,21 @@ export function GraphPage() {
           ctx.restore();
           ctx.beginPath();
           ctx.arc(x, y, NODE_R, 0, 2 * Math.PI);
-          ctx.strokeStyle = "rgba(255,255,255,0.2)";
+          ctx.strokeStyle = "rgba(255,255,255,0.15)";
           ctx.lineWidth = 1.5;
           ctx.stroke();
         } else {
-          const grad = ctx.createRadialGradient(x - NODE_R * 0.3, y - NODE_R * 0.3, NODE_R * 0.1, x, y, NODE_R);
+          const grad = ctx.createRadialGradient(
+            x - NODE_R * 0.3, y - NODE_R * 0.3, NODE_R * 0.1,
+            x, y, NODE_R,
+          );
           grad.addColorStop(0, node._color);
           grad.addColorStop(1, darken(node._color));
           ctx.beginPath();
           ctx.arc(x, y, NODE_R, 0, 2 * Math.PI);
           ctx.fillStyle = grad;
           ctx.fill();
-          ctx.strokeStyle = "rgba(255,255,255,0.1)";
+          ctx.strokeStyle = "rgba(255,255,255,0.08)";
           ctx.lineWidth = 1;
           ctx.stroke();
           ctx.fillStyle = "#fff";
@@ -169,21 +177,34 @@ export function GraphPage() {
           ctx.fillText(node.id.charAt(0).toUpperCase(), x, y + 1);
         }
 
-        const fontSize = Math.max(3, 13 / globalScale);
-        ctx.font = `600 ${fontSize}px Inter, system-ui, sans-serif`;
+        // Pill-shaped label background
+        const fontSize = Math.max(3.5, 13 / globalScale);
+        ctx.font = `500 ${fontSize}px Inter, system-ui, sans-serif`;
+        const textWidth = ctx.measureText(node.id).width;
+        const pillPad = fontSize * 0.4;
+        const pillH = fontSize * 1.5;
+        const pillW = textWidth + pillPad * 2;
+        const pillY = y + NODE_R + 4;
+
+        ctx.fillStyle = "rgba(0,0,0,0.55)";
+        const pillR = pillH / 2;
+        ctx.beginPath();
+        ctx.roundRect(x - pillW / 2, pillY - pillH / 2, pillW, pillH, pillR);
+        ctx.fill();
+
         ctx.textAlign = "center";
-        ctx.textBaseline = "top";
-        ctx.fillStyle = "#ccc";
-        ctx.fillText(node.id, x, y + NODE_R + 3);
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = "#e0e0e0";
+        ctx.fillText(node.id, x, pillY);
       })
       .nodePointerAreaPaint((node: GNode, color: string, ctx: CanvasRenderingContext2D) => {
         ctx.beginPath();
-        ctx.arc(node.x ?? 0, node.y ?? 0, NODE_R + 4, 0, 2 * Math.PI);
+        ctx.arc(node.x ?? 0, node.y ?? 0, NODE_R + 6, 0, 2 * Math.PI);
         ctx.fillStyle = color;
         ctx.fill();
       })
-      .linkColor((link: GLink) => link.dbEdge ? "#30a46c" : "rgba(255,255,255,0.15)")
-      .linkWidth((link: GLink) => link.dbEdge ? 2.5 : 1.2)
+      .linkColor((link: GLink) => link.dbEdge ? "rgba(48,164,108,0.5)" : "rgba(255,255,255,0.08)")
+      .linkWidth((link: GLink) => link.dbEdge ? 2 : 1)
       .linkDirectionalParticles(1)
       .linkDirectionalParticleWidth(2)
       .linkDirectionalParticleColor(() => "#70b8ff")
@@ -191,7 +212,7 @@ export function GraphPage() {
         if (addEdgeModeRef.current) {
           if (!selectedNodeRef.current) {
             setSelectedNodeForEdge(node.id);
-            showToast(`Selected ${node.id}. Click another node to create edge.`);
+            toast.info(`Selected ${node.id}. Click another node to connect.`);
           } else if (selectedNodeRef.current !== node.id) {
             const from = selectedNodeRef.current;
             const to = node.id;
@@ -200,9 +221,9 @@ export function GraphPage() {
             createEdge(from, to).then((edge) => {
               if (edge) {
                 setDbEdges((prev) => [...prev, edge]);
-                showToast(`Edge created: ${from} ↔ ${to}`);
+                toast.success(`Edge created: ${from} ↔ ${to}`);
               } else {
-                showToast("Failed to create edge. Backend not running?");
+                toast.error("Failed to create edge");
               }
             });
           }
@@ -214,14 +235,12 @@ export function GraphPage() {
         if (link.dbEdge) {
           const src = typeof link.source === "object" ? (link.source as GNode).id : link.source;
           const tgt = typeof link.target === "object" ? (link.target as GNode).id : link.target;
-          if (confirm(`Delete edge between ${src} and ${tgt}?`)) {
-            deleteEdge(link.dbEdge.id).then((ok) => {
-              if (ok) {
-                setDbEdges((prev) => prev.filter((e) => e.id !== link.dbEdge!.id));
-                showToast("Edge deleted");
-              }
-            });
-          }
+          deleteEdge(link.dbEdge.id).then((ok) => {
+            if (ok) {
+              setDbEdges((prev) => prev.filter((e) => e.id !== link.dbEdge!.id));
+              toast.success(`Edge deleted: ${src} ↔ ${tgt}`);
+            }
+          });
         }
       })
       .cooldownTicks(80)
@@ -231,8 +250,6 @@ export function GraphPage() {
       .graphData({ nodes, links });
 
     setTimeout(() => fg.zoomToFit(500, 80), 800);
-
-    // Resolve profiles async
     resolveProfiles(nodes, fg);
   }
 
@@ -258,7 +275,6 @@ export function GraphPage() {
     });
   }
 
-  // Handle window resize
   useEffect(() => {
     function handleResize() {
       const fg = graphInstanceRef.current as { width?: (n: number) => void; height?: (n: number) => void } | null;
@@ -271,7 +287,6 @@ export function GraphPage() {
     return () => window.removeEventListener("resize", handleResize);
   }, []);
 
-  // Cleanup on unmount
   useEffect(() => {
     return () => {
       const fg = graphInstanceRef.current as { _destructor?: () => void } | null;
@@ -280,75 +295,165 @@ export function GraphPage() {
   }, []);
 
   return (
-    <div className="flex flex-col h-[calc(100vh-3.5rem)]">
-      <div className="border-b border-glass-border bg-white/[0.03] backdrop-blur-xl px-4 py-4">
-        <form onSubmit={handleVisualize} className="max-w-4xl mx-auto flex gap-4 items-start">
-          <div className="flex-1">
-            <textarea
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder={"Enter ENS name pairs (one per line, comma-separated)\ne.g. vitalik.eth, balajis.eth"}
-              rows={3}
-              className="w-full px-4 py-3 rounded-xl glass
-                         text-text-primary placeholder-text-muted text-sm font-mono
-                         focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary/40
-                         resize-none transition-all"
-            />
-          </div>
-          <div className="flex flex-col gap-2">
-            <button
-              type="submit"
-              className="px-6 py-3 rounded-xl bg-primary hover:bg-primary-hover
-                         text-white font-medium text-sm transition-colors cursor-pointer"
-            >
-              Visualize
-            </button>
-            {hasGraph && (
-              <button
-                type="button"
-                onClick={() => { setAddEdgeMode(!addEdgeMode); setSelectedNodeForEdge(null); }}
-                className={`px-4 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer border ${
-                  addEdgeMode
-                    ? "bg-success/20 border-success text-success"
-                    : "glass glass-hover text-text-secondary hover:text-text-primary"
-                }`}
-              >
-                {addEdgeMode ? "Adding Edge..." : "+ Add Edge"}
-              </button>
-            )}
-          </div>
-        </form>
-      </div>
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.2 }}
+      className="relative"
+      style={{ height: "calc(100vh - 4rem)" }}
+    >
+      {/* Full-bleed graph canvas */}
+      <div ref={graphContainerRef} className="absolute inset-0 z-0" />
 
-      <div className="flex-1 relative overflow-hidden">
-        {/* Force-graph renders into this div outside React's control */}
-        <div ref={graphContainerRef} className="absolute inset-0" />
-
-        {!hasGraph && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 text-text-muted z-10 pointer-events-none">
-            <div className="text-6xl opacity-20">🕸</div>
-            <p className="text-lg">Enter ENS name pairs above and click Visualize</p>
-            <p className="text-sm text-text-muted">
-              Nodes are clickable &mdash; click to view their ENS profile
-            </p>
+      {/* Empty state */}
+      {!hasGraph && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 text-text-muted z-10 pointer-events-none">
+          <div className="w-20 h-20 rounded-full glass flex items-center justify-center">
+            <Zap size={28} className="text-text-muted" />
           </div>
-        )}
-
-        {addEdgeMode && (
-          <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 px-4 py-2 rounded-lg bg-success/20 border border-success text-success text-sm pointer-events-none">
-            {selectedNodeForEdge
-              ? `Selected: ${selectedNodeForEdge}. Click another node to connect.`
-              : "Click a node to start creating an edge."}
-          </div>
-        )}
-      </div>
-
-      {toast && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 px-6 py-3 rounded-xl glass text-text-primary text-sm shadow-xl shadow-black/30 z-50">
-          {toast}
+          <p className="text-lg font-medium text-text-secondary">
+            Enter ENS name pairs to visualize
+          </p>
+          <p className="text-sm">
+            Click nodes to view profiles &middot; Click green edges to delete
+          </p>
         </div>
       )}
-    </div>
+
+      {/* Floating glass panel */}
+      <div className="absolute top-4 right-4 z-20 w-80">
+        <AnimatePresence>
+          {panelOpen ? (
+            <motion.div
+              key="panel"
+              initial={{ opacity: 0, y: -10, scale: 0.95 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -10, scale: 0.95 }}
+              transition={{ duration: 0.2 }}
+              className="glass rounded-2xl shadow-2xl shadow-black/30 overflow-hidden"
+            >
+              <div className="flex items-center justify-between px-4 py-3 border-b border-white/5">
+                <span className="text-sm font-medium text-text-primary">Network Builder</span>
+                <button
+                  onClick={() => setPanelOpen(false)}
+                  className="p-1 rounded-lg hover:bg-white/5 transition-colors text-text-muted hover:text-white cursor-pointer"
+                >
+                  <ChevronUp size={16} />
+                </button>
+              </div>
+
+              <form onSubmit={handleVisualize} className="p-4 space-y-3">
+                <textarea
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  placeholder={"name1.eth, name2.eth\nname3.eth, name4.eth"}
+                  rows={4}
+                  className="w-full px-3 py-2.5 rounded-xl glass
+                             text-text-primary placeholder-text-muted text-xs font-mono
+                             glow-ring resize-none transition-all"
+                />
+                <div className="flex gap-2">
+                  <button
+                    type="submit"
+                    className="flex-1 flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl
+                               bg-primary hover:bg-primary-hover text-white font-medium text-sm
+                               transition-all hover:shadow-lg hover:shadow-primary/20 cursor-pointer"
+                  >
+                    <Zap size={14} />
+                    Visualize
+                  </button>
+                  {hasGraph && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAddEdgeMode(!addEdgeMode);
+                        setSelectedNodeForEdge(null);
+                      }}
+                      className={`flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-medium
+                                  transition-all cursor-pointer border ${
+                        addEdgeMode
+                          ? "bg-success/15 border-success/50 text-success"
+                          : "glass glass-hover text-text-secondary hover:text-white"
+                      }`}
+                    >
+                      <Plus size={13} />
+                      {addEdgeMode ? "Adding..." : "Edge"}
+                    </button>
+                  )}
+                </div>
+              </form>
+
+              {/* DB edges list */}
+              {dbEdges.length > 0 && (
+                <div className="border-t border-white/5 px-4 py-3 max-h-40 overflow-y-auto">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-text-muted mb-2">
+                    Saved Edges ({dbEdges.length})
+                  </p>
+                  <div className="space-y-1">
+                    {dbEdges.map((edge) => (
+                      <div
+                        key={edge.id}
+                        className="flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-white/[0.04] transition-colors group"
+                      >
+                        <span className="text-xs text-text-secondary font-mono truncate">
+                          {edge.ens_name_1} ↔ {edge.ens_name_2}
+                        </span>
+                        <button
+                          onClick={() =>
+                            deleteEdge(edge.id).then((ok) => {
+                              if (ok) {
+                                setDbEdges((prev) =>
+                                  prev.filter((e) => e.id !== edge.id),
+                                );
+                                toast.success("Edge deleted");
+                              }
+                            })
+                          }
+                          className="opacity-0 group-hover:opacity-100 p-1 rounded-md
+                                     hover:bg-error/15 text-text-muted hover:text-error
+                                     transition-all cursor-pointer"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </motion.div>
+          ) : (
+            <motion.button
+              key="collapsed"
+              initial={{ opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.9 }}
+              onClick={() => setPanelOpen(true)}
+              className="glass rounded-full p-3 shadow-xl shadow-black/20 hover:bg-white/[0.07] transition-all cursor-pointer ml-auto block"
+            >
+              <ChevronDown size={16} className="text-text-secondary" />
+            </motion.button>
+          )}
+        </AnimatePresence>
+      </div>
+
+      {/* Add-edge mode indicator */}
+      <AnimatePresence>
+        {addEdgeMode && (
+          <motion.div
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            className="absolute top-4 left-1/2 -translate-x-1/2 z-20 px-4 py-2 rounded-xl
+                       glass border-success/30 text-success text-sm pointer-events-none"
+          >
+            {selectedNodeForEdge
+              ? `Selected: ${selectedNodeForEdge}. Click another node.`
+              : "Click a node to start creating an edge."}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </motion.div>
   );
 }
 
