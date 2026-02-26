@@ -2,6 +2,8 @@ import {
   createPublicClient,
   http,
   namehash,
+  keccak256,
+  toBytes,
   type Address,
   type Hex,
 } from "viem";
@@ -21,7 +23,9 @@ export const client = createPublicClient({
   transport: http(RPC_URL),
 });
 
+const ZERO_ADDR = "0x0000000000000000000000000000000000000000";
 const ENS_REGISTRY = "0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e" as const;
+const BASE_REGISTRAR = "0x57f1887a8BF19b14fC0dF6Fd9B2acc9Af147eA85" as const;
 
 const REGISTRY_ABI = [
   {
@@ -29,6 +33,30 @@ const REGISTRY_ABI = [
     type: "function",
     stateMutability: "view",
     inputs: [{ name: "node", type: "bytes32" }],
+    outputs: [{ name: "", type: "address" }],
+  },
+  {
+    name: "owner",
+    type: "function",
+    stateMutability: "view",
+    inputs: [{ name: "node", type: "bytes32" }],
+    outputs: [{ name: "", type: "address" }],
+  },
+] as const;
+
+const REGISTRAR_ABI = [
+  {
+    name: "nameExpires",
+    type: "function",
+    stateMutability: "view",
+    inputs: [{ name: "id", type: "uint256" }],
+    outputs: [{ name: "", type: "uint256" }],
+  },
+  {
+    name: "ownerOf",
+    type: "function",
+    stateMutability: "view",
+    inputs: [{ name: "tokenId", type: "uint256" }],
     outputs: [{ name: "", type: "address" }],
   },
 ] as const;
@@ -50,6 +78,13 @@ const RESOLVER_ABI = [
       { name: "key", type: "string" },
     ],
     outputs: [{ name: "", type: "string" }],
+  },
+  {
+    name: "contenthash",
+    type: "function",
+    stateMutability: "view",
+    inputs: [{ name: "node", type: "bytes32" }],
+    outputs: [{ name: "", type: "bytes" }],
   },
 ] as const;
 
@@ -73,6 +108,7 @@ const TEXT_RECORD_KEYS = [
   "phone",
   "com.instagram",
   "com.youtube",
+  "eth.ens.delegate",
 ] as const;
 
 export type TextRecordKey = (typeof TEXT_RECORD_KEYS)[number];
@@ -83,10 +119,20 @@ export interface ENSProfile {
   avatar: string | null;
   rawAvatar: string | null;
   records: Partial<Record<TextRecordKey, string>>;
+  resolverAddress: Address | null;
+  owner: Address | null;
+  registrant: Address | null;
+  expiry: number | null;
+  contentHash: string | null;
+  parent: string;
 }
 
 const profileCache = new Map<string, { data: ENSProfile; timestamp: number }>();
 const CACHE_TTL = 5 * 60 * 1000;
+
+function isZero(addr: string | null | undefined): boolean {
+  return !addr || addr === ZERO_ADDR;
+}
 
 async function getResolver(node: Hex): Promise<Address | null> {
   const resolver = await client.readContract({
@@ -95,15 +141,26 @@ async function getResolver(node: Hex): Promise<Address | null> {
     functionName: "resolver",
     args: [node],
   });
-  if (!resolver || resolver === "0x0000000000000000000000000000000000000000")
-    return null;
+  if (isZero(resolver)) return null;
   return resolver;
 }
 
-async function getAddr(
-  resolverAddr: Address,
-  node: Hex,
-): Promise<Address | null> {
+async function getOwner(node: Hex): Promise<Address | null> {
+  try {
+    const owner = await client.readContract({
+      address: ENS_REGISTRY,
+      abi: REGISTRY_ABI,
+      functionName: "owner",
+      args: [node],
+    });
+    if (isZero(owner)) return null;
+    return owner;
+  } catch {
+    return null;
+  }
+}
+
+async function getAddr(resolverAddr: Address, node: Hex): Promise<Address | null> {
   try {
     const addr = await client.readContract({
       address: resolverAddr,
@@ -111,19 +168,14 @@ async function getAddr(
       functionName: "addr",
       args: [node],
     });
-    if (!addr || addr === "0x0000000000000000000000000000000000000000")
-      return null;
+    if (isZero(addr)) return null;
     return addr;
   } catch {
     return null;
   }
 }
 
-async function getText(
-  resolverAddr: Address,
-  node: Hex,
-  key: string,
-): Promise<string | null> {
+async function getText(resolverAddr: Address, node: Hex, key: string): Promise<string | null> {
   try {
     const val = await client.readContract({
       address: resolverAddr,
@@ -135,6 +187,58 @@ async function getText(
   } catch {
     return null;
   }
+}
+
+async function getContentHash(resolverAddr: Address, node: Hex): Promise<string | null> {
+  try {
+    const hash = await client.readContract({
+      address: resolverAddr,
+      abi: RESOLVER_ABI,
+      functionName: "contenthash",
+      args: [node],
+    });
+    if (!hash || hash === "0x") return null;
+    return hash;
+  } catch {
+    return null;
+  }
+}
+
+async function getNameExpires(labelHash: bigint): Promise<number | null> {
+  try {
+    const expires = await client.readContract({
+      address: BASE_REGISTRAR,
+      abi: REGISTRAR_ABI,
+      functionName: "nameExpires",
+      args: [labelHash],
+    });
+    if (!expires || expires === 0n) return null;
+    return Number(expires);
+  } catch {
+    return null;
+  }
+}
+
+async function getRegistrant(labelHash: bigint): Promise<Address | null> {
+  try {
+    const owner = await client.readContract({
+      address: BASE_REGISTRAR,
+      abi: REGISTRAR_ABI,
+      functionName: "ownerOf",
+      args: [labelHash],
+    });
+    if (isZero(owner)) return null;
+    return owner;
+  } catch {
+    return null;
+  }
+}
+
+function getLabelHash(name: string): bigint | null {
+  const parts = name.split(".");
+  if (parts.length < 2 || parts[parts.length - 1] !== "eth") return null;
+  const label = parts.slice(0, -1).join(".");
+  return BigInt(keccak256(toBytes(label)));
 }
 
 const IPFS_GATEWAY = "https://cloudflare-ipfs.com/ipfs/";
@@ -157,6 +261,18 @@ function resolveAvatarUrl(raw: string, ensName: string): string | null {
   return `https://metadata.ens.domains/mainnet/avatar/${ensName}`;
 }
 
+export function decodeContentHash(hex: string): string | null {
+  if (!hex || hex === "0x" || hex.length < 10) return null;
+  const bytes = hex.slice(2);
+  // IPFS: starts with e3010170 (CIDv1 dag-pb) or e5010172 (CIDv1 libp2p-key)
+  if (bytes.startsWith("e3010170") || bytes.startsWith("e5010170")) return `ipfs://${hex}`;
+  // IPNS: starts with e5010172
+  if (bytes.startsWith("e5010172")) return `ipns://${hex}`;
+  // Swarm: starts with e40101fa
+  if (bytes.startsWith("e40101fa")) return `bzz://${hex}`;
+  return hex;
+}
+
 export async function resolveENSProfile(
   ensName: string,
 ): Promise<ENSProfile | null> {
@@ -174,9 +290,20 @@ export async function resolveENSProfile(
   const address = await getAddr(resolverAddr, node);
   if (!address) return null;
 
-  const textResults = await Promise.allSettled(
-    TEXT_RECORD_KEYS.map((key) => getText(resolverAddr, node, key)),
-  );
+  const labelHash = getLabelHash(normalizedName);
+  const parent = normalizedName.includes(".") ? normalizedName.split(".").slice(1).join(".") : "";
+
+  // Fire all reads in parallel
+  const [textResults, ownerResult, contentHashResult, expiryResult, registrantResult] =
+    await Promise.all([
+      Promise.allSettled(
+        TEXT_RECORD_KEYS.map((key) => getText(resolverAddr, node, key)),
+      ),
+      getOwner(node),
+      getContentHash(resolverAddr, node),
+      labelHash ? getNameExpires(labelHash) : Promise.resolve(null),
+      labelHash ? getRegistrant(labelHash) : Promise.resolve(null),
+    ]);
 
   const records: Partial<Record<TextRecordKey, string>> = {};
   TEXT_RECORD_KEYS.forEach((key, i) => {
@@ -195,6 +322,12 @@ export async function resolveENSProfile(
     avatar,
     rawAvatar,
     records,
+    resolverAddress: resolverAddr,
+    owner: ownerResult,
+    registrant: registrantResult,
+    expiry: expiryResult,
+    contentHash: contentHashResult,
+    parent,
   };
 
   profileCache.set(normalizedName, { data: profile, timestamp: Date.now() });
