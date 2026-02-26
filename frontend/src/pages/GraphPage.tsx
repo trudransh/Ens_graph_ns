@@ -203,10 +203,10 @@ export function GraphPage() {
         ctx.fillStyle = color;
         ctx.fill();
       })
-      .linkColor((link: GLink) => link.dbEdge ? "rgba(48,164,108,0.5)" : "rgba(255,255,255,0.08)")
-      .linkWidth((link: GLink) => link.dbEdge ? 2 : 1)
+      .linkColor((link: GLink) => link.dbEdge ? "rgba(48,164,108,0.7)" : "rgba(255,255,255,0.15)")
+      .linkWidth((link: GLink) => link.dbEdge ? 3 : 1.5)
       .linkDirectionalParticles(1)
-      .linkDirectionalParticleWidth(2)
+      .linkDirectionalParticleWidth(3)
       .linkDirectionalParticleColor(() => "#70b8ff")
       .onNodeClick((node: GNode) => {
         if (addEdgeModeRef.current) {
@@ -249,7 +249,10 @@ export function GraphPage() {
       .warmupTicks(30)
       .graphData({ nodes, links });
 
-    setTimeout(() => fg.zoomToFit(500, 80), 800);
+    fg.d3Force("charge")?.strength(-400);
+    fg.d3Force("link")?.distance(120);
+
+    setTimeout(() => fg.zoomToFit(500, 100), 800);
     resolveProfiles(nodes, fg);
   }
 
