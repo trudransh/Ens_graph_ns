@@ -1,32 +1,26 @@
 import {
   useState,
-  useCallback,
   useRef,
   useEffect,
   type FormEvent,
 } from "react";
 import { useNavigate } from "react-router-dom";
-import ForceGraph2D from "react-force-graph-2d";
-import type {
-  NodeObject,
-  LinkObject,
-  GraphData,
-  ForceGraphMethods,
-} from "react-force-graph-2d";
+import ForceGraph from "force-graph";
 import { resolveENSProfile, isValidENSName, type ENSProfile } from "../lib/ens";
 import { fetchEdges, createEdge, deleteEdge, type Edge } from "../lib/api";
 
-interface GraphNode extends NodeObject {
+interface GNode {
   id: string;
   profile?: ENSProfile | null;
   avatarImg?: HTMLImageElement | null;
-  loading?: boolean;
-  color?: string;
+  _color: string;
+  x?: number;
+  y?: number;
 }
 
-interface GraphLink extends LinkObject {
-  source: string | GraphNode;
-  target: string | GraphNode;
+interface GLink {
+  source: string;
+  target: string;
   dbEdge?: Edge;
 }
 
@@ -34,45 +28,29 @@ const DEFAULT_PAIRS = `vitalik.eth, balajis.eth
 vitalik.eth, nick.eth
 balajis.eth, nick.eth`;
 
-const NODE_R = 8;
-
 const PALETTE = [
-  "#5b5bd6",
-  "#70b8ff",
-  "#e5484d",
-  "#30a46c",
-  "#f5a623",
-  "#8b5cf6",
-  "#ec4899",
-  "#14b8a6",
+  "#5b5bd6", "#70b8ff", "#e5484d", "#30a46c",
+  "#f5a623", "#8b5cf6", "#ec4899", "#14b8a6",
 ];
+
+const NODE_R = 18;
 
 export function GraphPage() {
   const [input, setInput] = useState(DEFAULT_PAIRS);
-  const [graphData, setGraphData] = useState<GraphData | null>(null);
-  const [hoveredNode, setHoveredNode] = useState<string | null>(null);
+  const [hasGraph, setHasGraph] = useState(false);
   const [addEdgeMode, setAddEdgeMode] = useState(false);
-  const [selectedNode, setSelectedNode] = useState<string | null>(null);
+  const [selectedNodeForEdge, setSelectedNodeForEdge] = useState<string | null>(null);
   const [dbEdges, setDbEdges] = useState<Edge[]>([]);
   const [toast, setToast] = useState<string | null>(null);
-  const [dimensions, setDimensions] = useState({ width: 800, height: 600 });
-  const containerRef = useRef<HTMLDivElement>(null);
-  const fgRef = useRef<ForceGraphMethods>(undefined);
+  const graphContainerRef = useRef<HTMLDivElement>(null);
+  const graphInstanceRef = useRef<unknown>(null);
   const navigate = useNavigate();
 
-  useEffect(() => {
-    function updateSize() {
-      if (containerRef.current) {
-        setDimensions({
-          width: containerRef.current.clientWidth,
-          height: containerRef.current.clientHeight,
-        });
-      }
-    }
-    updateSize();
-    window.addEventListener("resize", updateSize);
-    return () => window.removeEventListener("resize", updateSize);
-  }, []);
+  // Refs for add-edge state accessible in callbacks
+  const addEdgeModeRef = useRef(addEdgeMode);
+  const selectedNodeRef = useRef(selectedNodeForEdge);
+  addEdgeModeRef.current = addEdgeMode;
+  selectedNodeRef.current = selectedNodeForEdge;
 
   useEffect(() => {
     fetchEdges().then(setDbEdges);
@@ -98,79 +76,6 @@ export function GraphPage() {
     return pairs;
   }
 
-  function buildGraph(
-    pairs: Array<[string, string]>,
-    dbEdgeList: Edge[],
-  ): GraphData {
-    const nodeIds = new Set<string>();
-    const links: GraphLink[] = [];
-
-    for (const [a, b] of pairs) {
-      nodeIds.add(a);
-      nodeIds.add(b);
-      links.push({ source: a, target: b });
-    }
-
-    for (const edge of dbEdgeList) {
-      nodeIds.add(edge.ens_name_1);
-      nodeIds.add(edge.ens_name_2);
-      const exists = links.some(
-        (l) =>
-          (sid(l) === edge.ens_name_1 && tid(l) === edge.ens_name_2) ||
-          (sid(l) === edge.ens_name_2 && tid(l) === edge.ens_name_1),
-      );
-      if (!exists) {
-        links.push({
-          source: edge.ens_name_1,
-          target: edge.ens_name_2,
-          dbEdge: edge,
-        });
-      }
-    }
-
-    const nodes: GraphNode[] = Array.from(nodeIds).map((id, i) => ({
-      id,
-      loading: true,
-      color: PALETTE[i % PALETTE.length],
-    }));
-
-    return { nodes, links };
-  }
-
-  function sid(link: GraphLink): string {
-    return typeof link.source === "string" ? link.source : link.source.id;
-  }
-  function tid(link: GraphLink): string {
-    return typeof link.target === "string" ? link.target : link.target.id;
-  }
-
-  async function resolveNodeProfiles(nodes: GraphNode[]) {
-    const results = await Promise.allSettled(
-      nodes.map((n) => resolveENSProfile(n.id)),
-    );
-    setGraphData((prev) => {
-      if (!prev) return prev;
-      const updated = prev.nodes.map((node, i) => {
-        const gn = node as GraphNode;
-        const result = results[i];
-        if (result?.status === "fulfilled" && result.value) {
-          const profile = result.value;
-          let avatarImg: HTMLImageElement | null = null;
-          if (profile.avatar) {
-            const img = new Image();
-            img.crossOrigin = "anonymous";
-            img.src = profile.avatar;
-            img.onload = () => setGraphData((g) => (g ? { ...g } : g));
-            avatarImg = img;
-          }
-          return { ...gn, profile, avatarImg, loading: false };
-        }
-        return { ...gn, loading: false };
-      });
-      return { nodes: updated, links: prev.links };
-    });
-  }
-
   function handleVisualize(e: FormEvent) {
     e.preventDefault();
     const pairs = parsePairs(input);
@@ -178,122 +83,203 @@ export function GraphPage() {
       showToast("No valid ENS pairs found. Use format: name1.eth, name2.eth");
       return;
     }
-    const data = buildGraph(pairs, dbEdges);
-    setGraphData(data);
-    resolveNodeProfiles(data.nodes as GraphNode[]);
-    setTimeout(() => fgRef.current?.zoomToFit(400, 80), 800);
+
+    const nodeIds = new Set<string>();
+    const links: GLink[] = [];
+
+    for (const [a, b] of pairs) {
+      nodeIds.add(a);
+      nodeIds.add(b);
+      links.push({ source: a, target: b });
+    }
+
+    for (const edge of dbEdges) {
+      nodeIds.add(edge.ens_name_1);
+      nodeIds.add(edge.ens_name_2);
+      links.push({ source: edge.ens_name_1, target: edge.ens_name_2, dbEdge: edge });
+    }
+
+    const nodes: GNode[] = Array.from(nodeIds).map((id, i) => ({
+      id,
+      _color: PALETTE[i % PALETTE.length],
+    }));
+
+    renderGraph(nodes, links);
+    setHasGraph(true);
   }
 
-  const handleNodeClick = useCallback(
-    (node: NodeObject) => {
-      const gn = node as GraphNode;
-      if (addEdgeMode) {
-        if (!selectedNode) {
-          setSelectedNode(gn.id);
-          showToast(`Selected ${gn.id}. Click another node to create edge.`);
-        } else if (selectedNode !== gn.id) {
-          const from = selectedNode;
-          const to = gn.id;
-          setSelectedNode(null);
-          setAddEdgeMode(false);
-          createEdge(from, to).then((edge) => {
-            if (edge) {
-              setDbEdges((prev) => [...prev, edge]);
-              setGraphData((prev) => {
-                if (!prev) return prev;
-                return {
-                  nodes: prev.nodes,
-                  links: [
-                    ...prev.links,
-                    { source: from, target: to, dbEdge: edge } as GraphLink,
-                  ],
-                };
-              });
-              showToast(`Edge created: ${from} <-> ${to}`);
-            } else {
-              showToast("Failed to create edge. Is the backend running?");
-            }
-          });
+  function renderGraph(nodes: GNode[], links: GLink[]) {
+    const el = graphContainerRef.current;
+    if (!el) return;
+
+    // Destroy previous
+    const prev = graphInstanceRef.current as { _destructor?: () => void } | null;
+    if (prev?._destructor) prev._destructor();
+    el.innerHTML = "";
+
+    const fg = ForceGraph()(el);
+    graphInstanceRef.current = fg;
+
+    fg
+      .backgroundColor("#111113")
+      .width(el.clientWidth)
+      .height(el.clientHeight)
+      .nodeCanvasObject((node: GNode, ctx: CanvasRenderingContext2D, globalScale: number) => {
+        const x = node.x ?? 0;
+        const y = node.y ?? 0;
+
+        if (node.avatarImg?.complete && node.avatarImg.naturalWidth > 0) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(x, y, NODE_R, 0, 2 * Math.PI);
+          ctx.closePath();
+          ctx.clip();
+          ctx.drawImage(node.avatarImg, x - NODE_R, y - NODE_R, NODE_R * 2, NODE_R * 2);
+          ctx.restore();
+          ctx.beginPath();
+          ctx.arc(x, y, NODE_R, 0, 2 * Math.PI);
+          ctx.strokeStyle = "rgba(255,255,255,0.2)";
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        } else {
+          const grad = ctx.createRadialGradient(x - NODE_R * 0.3, y - NODE_R * 0.3, NODE_R * 0.1, x, y, NODE_R);
+          grad.addColorStop(0, node._color);
+          grad.addColorStop(1, darken(node._color));
+          ctx.beginPath();
+          ctx.arc(x, y, NODE_R, 0, 2 * Math.PI);
+          ctx.fillStyle = grad;
+          ctx.fill();
+          ctx.strokeStyle = "rgba(255,255,255,0.1)";
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          ctx.fillStyle = "#fff";
+          ctx.font = `bold ${NODE_R * 0.85}px Inter, system-ui, sans-serif`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(node.id.charAt(0).toUpperCase(), x, y + 1);
         }
-      } else {
-        navigate(`/profile/${gn.id}`);
-      }
-    },
-    [addEdgeMode, selectedNode, navigate],
-  );
 
-  const handleLinkClick = useCallback((link: LinkObject) => {
-    const gl = link as GraphLink;
-    if (gl.dbEdge) {
-      if (confirm(`Delete edge between ${sid(gl)} and ${tid(gl)}?`)) {
-        deleteEdge(gl.dbEdge.id).then((ok) => {
-          if (ok) {
-            setDbEdges((prev) => prev.filter((e) => e.id !== gl.dbEdge!.id));
-            setGraphData((prev) => {
-              if (!prev) return prev;
-              return {
-                nodes: prev.nodes,
-                links: prev.links.filter((l) => l !== link),
-              };
-            });
-            showToast("Edge deleted");
-          } else {
-            showToast("Failed to delete edge");
-          }
-        });
-      }
-    }
-  }, []);
-
-  const paintNode = useCallback(
-    (node: NodeObject, ctx: CanvasRenderingContext2D, globalScale: number) => {
-      const gn = node as GraphNode;
-      const x = gn.x ?? 0;
-      const y = gn.y ?? 0;
-      const r = Math.sqrt(3) * NODE_R; // match nodeVal=3
-      const isHovered = hoveredNode === gn.id;
-      const isSelected = selectedNode === gn.id;
-
-      if (
-        gn.avatarImg &&
-        gn.avatarImg.complete &&
-        gn.avatarImg.naturalWidth > 0
-      ) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(x, y, r, 0, 2 * Math.PI);
-        ctx.clip();
-        ctx.drawImage(gn.avatarImg, x - r, y - r, r * 2, r * 2);
-        ctx.restore();
-      }
-
-      if (isHovered || isSelected) {
-        ctx.beginPath();
-        ctx.arc(x, y, r + 2, 0, 2 * Math.PI);
-        ctx.strokeStyle = isSelected ? "#30a46c" : "#70b8ff";
-        ctx.lineWidth = 2 / globalScale;
-        ctx.stroke();
-      }
-
-      const fontSize = 12 / globalScale;
-      if (fontSize > 1) {
-        ctx.font = `${fontSize}px Inter, system-ui, sans-serif`;
+        const fontSize = Math.max(3, 13 / globalScale);
+        ctx.font = `600 ${fontSize}px Inter, system-ui, sans-serif`;
         ctx.textAlign = "center";
         ctx.textBaseline = "top";
-        ctx.fillStyle = "#ededef";
-        ctx.fillText(gn.id, x, y + r + 2);
+        ctx.fillStyle = "#ccc";
+        ctx.fillText(node.id, x, y + NODE_R + 3);
+      })
+      .nodePointerAreaPaint((node: GNode, color: string, ctx: CanvasRenderingContext2D) => {
+        ctx.beginPath();
+        ctx.arc(node.x ?? 0, node.y ?? 0, NODE_R + 4, 0, 2 * Math.PI);
+        ctx.fillStyle = color;
+        ctx.fill();
+      })
+      .linkColor((link: GLink) => link.dbEdge ? "#30a46c" : "rgba(255,255,255,0.15)")
+      .linkWidth((link: GLink) => link.dbEdge ? 2.5 : 1.2)
+      .linkDirectionalParticles(1)
+      .linkDirectionalParticleWidth(2)
+      .linkDirectionalParticleColor(() => "#70b8ff")
+      .onNodeClick((node: GNode) => {
+        if (addEdgeModeRef.current) {
+          if (!selectedNodeRef.current) {
+            setSelectedNodeForEdge(node.id);
+            showToast(`Selected ${node.id}. Click another node to create edge.`);
+          } else if (selectedNodeRef.current !== node.id) {
+            const from = selectedNodeRef.current;
+            const to = node.id;
+            setSelectedNodeForEdge(null);
+            setAddEdgeMode(false);
+            createEdge(from, to).then((edge) => {
+              if (edge) {
+                setDbEdges((prev) => [...prev, edge]);
+                showToast(`Edge created: ${from} ↔ ${to}`);
+              } else {
+                showToast("Failed to create edge. Backend not running?");
+              }
+            });
+          }
+        } else {
+          navigate(`/profile/${node.id}`);
+        }
+      })
+      .onLinkClick((link: GLink) => {
+        if (link.dbEdge) {
+          const src = typeof link.source === "object" ? (link.source as GNode).id : link.source;
+          const tgt = typeof link.target === "object" ? (link.target as GNode).id : link.target;
+          if (confirm(`Delete edge between ${src} and ${tgt}?`)) {
+            deleteEdge(link.dbEdge.id).then((ok) => {
+              if (ok) {
+                setDbEdges((prev) => prev.filter((e) => e.id !== link.dbEdge!.id));
+                showToast("Edge deleted");
+              }
+            });
+          }
+        }
+      })
+      .cooldownTicks(80)
+      .d3AlphaDecay(0.03)
+      .d3VelocityDecay(0.3)
+      .warmupTicks(30)
+      .graphData({ nodes, links });
+
+    setTimeout(() => fg.zoomToFit(500, 80), 800);
+
+    // Resolve profiles async
+    resolveProfiles(nodes, fg);
+  }
+
+  async function resolveProfiles(nodes: GNode[], fg: ReturnType<typeof ForceGraph>) {
+    const results = await Promise.allSettled(
+      nodes.map((n) => resolveENSProfile(n.id)),
+    );
+    let needsRefresh = false;
+    nodes.forEach((node, i) => {
+      const result = results[i];
+      if (result?.status === "fulfilled" && result.value) {
+        node.profile = result.value;
+        if (result.value.avatar) {
+          const img = new Image();
+          img.crossOrigin = "anonymous";
+          img.src = result.value.avatar;
+          img.onload = () => {
+            node.avatarImg = img;
+            // Trigger repaint by reassigning same data
+            const data = fg.graphData();
+            fg.graphData(data);
+          };
+          needsRefresh = true;
+        }
       }
-    },
-    [hoveredNode, selectedNode],
-  );
+    });
+    if (needsRefresh) {
+      const data = fg.graphData();
+      fg.graphData(data);
+    }
+  }
+
+  // Handle window resize
+  useEffect(() => {
+    function handleResize() {
+      const fg = graphInstanceRef.current as { width?: (n: number) => void; height?: (n: number) => void } | null;
+      if (fg?.width && fg?.height && graphContainerRef.current) {
+        fg.width(graphContainerRef.current.clientWidth);
+        fg.height(graphContainerRef.current.clientHeight);
+      }
+    }
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, []);
+
+  // Cleanup on unmount
+  useEffect(() => {
+    return () => {
+      const fg = graphInstanceRef.current as { _destructor?: () => void } | null;
+      fg?._destructor?.();
+    };
+  }, []);
 
   return (
     <div className="flex flex-col h-[calc(100vh-3.5rem)]">
       <div className="border-b border-border bg-surface-raised px-4 py-4">
-        <form
-          onSubmit={handleVisualize}
-          className="max-w-4xl mx-auto flex gap-4 items-start"
-        >
+        <form onSubmit={handleVisualize} className="max-w-4xl mx-auto flex gap-4 items-start">
           <div className="flex-1">
             <textarea
               value={input}
@@ -314,13 +300,10 @@ export function GraphPage() {
             >
               Visualize
             </button>
-            {graphData && (
+            {hasGraph && (
               <button
                 type="button"
-                onClick={() => {
-                  setAddEdgeMode(!addEdgeMode);
-                  setSelectedNode(null);
-                }}
+                onClick={() => { setAddEdgeMode(!addEdgeMode); setSelectedNodeForEdge(null); }}
                 className={`px-4 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer border ${
                   addEdgeMode
                     ? "bg-success/20 border-success text-success"
@@ -334,45 +317,14 @@ export function GraphPage() {
         </form>
       </div>
 
-      <div ref={containerRef} className="flex-1 relative overflow-hidden">
-        {graphData ? (
-          <ForceGraph2D
-            ref={fgRef as React.MutableRefObject<ForceGraphMethods>}
-            graphData={graphData}
-            width={dimensions.width}
-            height={dimensions.height}
-            backgroundColor="#111113"
-            nodeRelSize={6}
-            nodeVal={10}
-            nodeLabel={(node: NodeObject) => (node as GraphNode).id}
-            nodeAutoColorBy="id"
-            nodeCanvasObjectMode="after"
-            nodeCanvasObject={paintNode}
-            minZoom={0.5}
-            maxZoom={10}
-            linkColor={(link: LinkObject) =>
-              (link as GraphLink).dbEdge ? "#30a46c" : "#555"
-            }
-            linkWidth={(link: LinkObject) =>
-              (link as GraphLink).dbEdge ? 2.5 : 1.5
-            }
-            linkDirectionalParticles={1}
-            linkDirectionalParticleWidth={2}
-            onNodeClick={handleNodeClick}
-            onNodeHover={(node: NodeObject | null) =>
-              setHoveredNode(node ? (node as GraphNode).id : null)
-            }
-            onLinkClick={handleLinkClick}
-            cooldownTicks={100}
-            d3AlphaDecay={0.02}
-            d3VelocityDecay={0.3}
-          />
-        ) : (
-          <div className="flex flex-col items-center justify-center h-full gap-4 text-text-muted">
+      <div className="flex-1 relative overflow-hidden">
+        {/* Force-graph renders into this div outside React's control */}
+        <div ref={graphContainerRef} className="absolute inset-0" />
+
+        {!hasGraph && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 text-text-muted z-10 pointer-events-none">
             <div className="text-6xl opacity-20">🕸</div>
-            <p className="text-lg">
-              Enter ENS name pairs above and click Visualize
-            </p>
+            <p className="text-lg">Enter ENS name pairs above and click Visualize</p>
             <p className="text-sm text-text-muted">
               Nodes are clickable &mdash; click to view their ENS profile
             </p>
@@ -380,9 +332,9 @@ export function GraphPage() {
         )}
 
         {addEdgeMode && (
-          <div className="absolute top-4 left-1/2 -translate-x-1/2 px-4 py-2 rounded-lg bg-success/20 border border-success text-success text-sm">
-            {selectedNode
-              ? `Selected: ${selectedNode}. Click another node to connect.`
+          <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 px-4 py-2 rounded-lg bg-success/20 border border-success text-success text-sm pointer-events-none">
+            {selectedNodeForEdge
+              ? `Selected: ${selectedNodeForEdge}. Click another node to connect.`
               : "Click a node to start creating an edge."}
           </div>
         )}
@@ -395,4 +347,11 @@ export function GraphPage() {
       )}
     </div>
   );
+}
+
+function darken(hex: string): string {
+  const r = Math.max(0, parseInt(hex.slice(1, 3), 16) - 50);
+  const g = Math.max(0, parseInt(hex.slice(3, 5), 16) - 50);
+  const b = Math.max(0, parseInt(hex.slice(5, 7), 16) - 50);
+  return `rgb(${r},${g},${b})`;
 }

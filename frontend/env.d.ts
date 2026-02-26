@@ -8,6 +8,35 @@ interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
 
+declare module "force-graph" {
+  interface ForceGraphInstance {
+    graphData(data?: { nodes: unknown[]; links: unknown[] }): ForceGraphInstance;
+    backgroundColor(color: string): ForceGraphInstance;
+    nodeCanvasObject(fn?: unknown): ForceGraphInstance;
+    nodePointerAreaPaint(fn?: unknown): ForceGraphInstance;
+    linkColor(fn: unknown): ForceGraphInstance;
+    linkWidth(fn: unknown): ForceGraphInstance;
+    linkDirectionalParticles(n: number): ForceGraphInstance;
+    linkDirectionalParticleWidth(n: number): ForceGraphInstance;
+    linkDirectionalParticleColor(fn: unknown): ForceGraphInstance;
+    onNodeClick(fn: unknown): ForceGraphInstance;
+    onNodeHover(fn: unknown): ForceGraphInstance;
+    onLinkClick(fn: unknown): ForceGraphInstance;
+    cooldownTicks(n: number): ForceGraphInstance;
+    d3AlphaDecay(n: number): ForceGraphInstance;
+    d3VelocityDecay(n: number): ForceGraphInstance;
+    warmupTicks(n: number): ForceGraphInstance;
+    zoomToFit(ms?: number, padding?: number): ForceGraphInstance;
+    width(n?: number): ForceGraphInstance;
+    height(n?: number): ForceGraphInstance;
+    _destructor?(): void;
+    [key: string]: unknown;
+  }
+
+  function ForceGraph(): (container: HTMLElement) => ForceGraphInstance;
+  export default ForceGraph;
+}
+
 declare module "react-force-graph-2d" {
   import type { Component } from "react";
 
