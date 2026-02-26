@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { useParams, Link } from "react-router-dom";
 import { resolveENSProfile, truncateAddress, resolveIpfsUrl, type ENSProfile } from "../lib/ens";
 
@@ -9,6 +9,7 @@ export function ProfilePage() {
   const [profile, setProfile] = useState<ENSProfile | null>(null);
   const [state, setState] = useState<LoadingState>("loading");
   const [copied, setCopied] = useState(false);
+  const [avatarFailed, setAvatarFailed] = useState(false);
 
   useEffect(() => {
     if (!ensName) return;
@@ -32,6 +33,7 @@ export function ProfilePage() {
       }
     }
 
+    setAvatarFailed(false);
     load();
     return () => { cancelled = true; };
   }, [ensName]);
@@ -94,6 +96,11 @@ export function ProfilePage() {
     { key: "com.github" as const, label: "GitHub", prefix: "https://github.com/" },
     { key: "com.discord" as const, label: "Discord", prefix: "" },
     { key: "org.telegram" as const, label: "Telegram", prefix: "https://t.me/" },
+    { key: "com.reddit" as const, label: "Reddit", prefix: "https://reddit.com/u/" },
+    { key: "com.linkedin" as const, label: "LinkedIn", prefix: "https://linkedin.com/in/" },
+    { key: "com.instagram" as const, label: "Instagram", prefix: "https://instagram.com/" },
+    { key: "com.youtube" as const, label: "YouTube", prefix: "https://youtube.com/@" },
+    { key: "io.keybase" as const, label: "Keybase", prefix: "https://keybase.io/" },
   ];
 
   return (
@@ -114,11 +121,12 @@ export function ProfilePage() {
 
       <div className={`flex flex-col items-center ${profile.records.header ? "relative z-10" : ""}`}>
         <div className="w-28 h-28 rounded-full overflow-hidden border-4 border-glass-border bg-surface-overlay shadow-xl shadow-black/20">
-          {profile.avatar ? (
+          {profile.avatar && !avatarFailed ? (
             <img
               src={profile.avatar}
               alt={profile.name}
               className="w-full h-full object-cover"
+              onError={() => setAvatarFailed(true)}
             />
           ) : (
             <div className="w-full h-full bg-gradient-to-br from-primary to-accent flex items-center justify-center text-white text-3xl font-bold">
@@ -219,10 +227,29 @@ export function ProfilePage() {
               </div>
             </InfoRow>
           )}
+          {profile.records.phone && (
+            <InfoRow label="Phone">
+              <a href={`tel:${profile.records.phone}`} className="text-accent hover:underline">
+                {profile.records.phone}
+              </a>
+            </InfoRow>
+          )}
+          {profile.records.notice && (
+            <InfoRow label="Notice">
+              <span className="text-text-secondary">{profile.records.notice}</span>
+            </InfoRow>
+          )}
           {profile.address && (
             <InfoRow label="Full Address">
               <span className="font-mono text-xs text-text-muted break-all">
                 {profile.address}
+              </span>
+            </InfoRow>
+          )}
+          {profile.rawAvatar && (
+            <InfoRow label="Avatar Record">
+              <span className="font-mono text-xs text-text-muted break-all">
+                {profile.rawAvatar}
               </span>
             </InfoRow>
           )}
@@ -249,6 +276,11 @@ function SocialIcon({ platform }: { platform: string }) {
     GitHub: "⌨",
     Discord: "💬",
     Telegram: "✈",
+    Reddit: "📡",
+    LinkedIn: "💼",
+    Instagram: "📷",
+    YouTube: "▶",
+    Keybase: "🔑",
   };
   return <span className="text-base">{icons[platform] ?? "🔗"}</span>;
 }

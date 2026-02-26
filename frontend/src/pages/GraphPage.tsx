@@ -86,17 +86,27 @@ export function GraphPage() {
 
     const nodeIds = new Set<string>();
     const links: GLink[] = [];
+    const seen = new Set<string>();
+
+    const pairKey = (a: string, b: string) => a < b ? `${a}\0${b}` : `${b}\0${a}`;
+
+    // DB edges take priority (they carry metadata for deletion)
+    for (const edge of dbEdges) {
+      nodeIds.add(edge.ens_name_1);
+      nodeIds.add(edge.ens_name_2);
+      const key = pairKey(edge.ens_name_1, edge.ens_name_2);
+      seen.add(key);
+      links.push({ source: edge.ens_name_1, target: edge.ens_name_2, dbEdge: edge });
+    }
 
     for (const [a, b] of pairs) {
       nodeIds.add(a);
       nodeIds.add(b);
-      links.push({ source: a, target: b });
-    }
-
-    for (const edge of dbEdges) {
-      nodeIds.add(edge.ens_name_1);
-      nodeIds.add(edge.ens_name_2);
-      links.push({ source: edge.ens_name_1, target: edge.ens_name_2, dbEdge: edge });
+      const key = pairKey(a, b);
+      if (!seen.has(key)) {
+        seen.add(key);
+        links.push({ source: a, target: b });
+      }
     }
 
     const nodes: GNode[] = Array.from(nodeIds).map((id, i) => ({
@@ -230,7 +240,6 @@ export function GraphPage() {
     const results = await Promise.allSettled(
       nodes.map((n) => resolveENSProfile(n.id)),
     );
-    let needsRefresh = false;
     nodes.forEach((node, i) => {
       const result = results[i];
       if (result?.status === "fulfilled" && result.value) {
@@ -241,18 +250,12 @@ export function GraphPage() {
           img.src = result.value.avatar;
           img.onload = () => {
             node.avatarImg = img;
-            // Trigger repaint by reassigning same data
             const data = fg.graphData();
             fg.graphData(data);
           };
-          needsRefresh = true;
         }
       }
     });
-    if (needsRefresh) {
-      const data = fg.graphData();
-      fg.graphData(data);
-    }
   }
 
   // Handle window resize

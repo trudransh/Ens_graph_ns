@@ -64,9 +64,15 @@ const TEXT_RECORD_KEYS = [
   "com.github",
   "com.discord",
   "org.telegram",
+  "com.reddit",
+  "com.linkedin",
+  "io.keybase",
   "header",
   "keywords",
   "notice",
+  "phone",
+  "com.instagram",
+  "com.youtube",
 ] as const;
 
 export type TextRecordKey = (typeof TEXT_RECORD_KEYS)[number];
@@ -75,6 +81,7 @@ export interface ENSProfile {
   name: string;
   address: Address | null;
   avatar: string | null;
+  rawAvatar: string | null;
   records: Partial<Record<TextRecordKey, string>>;
 }
 
@@ -138,14 +145,16 @@ export function resolveIpfsUrl(url: string): string {
   return url;
 }
 
-function resolveAvatarUrl(raw: string): string | null {
+function resolveAvatarUrl(raw: string, ensName: string): string | null {
   if (!raw) return null;
   if (raw.startsWith("http://") || raw.startsWith("https://")) return raw;
   if (raw.startsWith("ipfs://")) return `${IPFS_GATEWAY}${raw.slice(7)}`;
   if (raw.startsWith("Qm")) return `${IPFS_GATEWAY}${raw}`;
   if (raw.startsWith("data:")) return raw;
-  if (raw.startsWith("eip155:")) return null;
-  return null;
+  if (raw.startsWith("eip155:")) {
+    return `https://metadata.ens.domains/mainnet/avatar/${ensName}`;
+  }
+  return `https://metadata.ens.domains/mainnet/avatar/${ensName}`;
 }
 
 export async function resolveENSProfile(
@@ -177,12 +186,14 @@ export async function resolveENSProfile(
     }
   });
 
-  const avatar = records.avatar ? resolveAvatarUrl(records.avatar) : null;
+  const rawAvatar = records.avatar || null;
+  const avatar = rawAvatar ? resolveAvatarUrl(rawAvatar, normalizedName) : null;
 
   const profile: ENSProfile = {
     name: normalizedName,
     address,
     avatar,
+    rawAvatar,
     records,
   };
 
