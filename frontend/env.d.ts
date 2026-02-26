@@ -2,6 +2,7 @@
 
 interface ImportMetaEnv {
   readonly PUBLIC_ALCHEMY_API_KEY?: string;
+  readonly PUBLIC_API_URL?: string;
 }
 
 interface ImportMeta {

@@ -10,11 +10,19 @@ export interface Edge {
   created_at: string;
 }
 
+interface PaginatedResponse<T> {
+  count: number;
+  next: string | null;
+  previous: string | null;
+  results: T[];
+}
+
 export async function fetchEdges(): Promise<Edge[]> {
   try {
-    const res = await fetch(`${API_BASE}/api/edges/`);
+    const res = await fetch(`${API_BASE}/api/edges/?limit=500`);
     if (!res.ok) return [];
-    return res.json();
+    const data: PaginatedResponse<Edge> = await res.json();
+    return data.results;
   } catch {
     return [];
   }
